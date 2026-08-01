@@ -1,12 +1,41 @@
+import mongoose from 'mongoose';
 import { PromptModel, IPrompt, PromptCategory } from '../models/Prompt';
 import { IPromptRepository, PromptQueryFilter, ReorderItem, PromptStats } from './promptRepository';
+import { INITIAL_SEED_PROMPTS } from '../utils/seedData';
 
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function buildIdFilter(id: string): any {
+  if (mongoose.Types.ObjectId.isValid(id)) {
+    return { $or: [{ _id: id }, { _id: new mongoose.Types.ObjectId(id) }] };
+  }
+  return { _id: id };
+}
+
 export class MongoPromptRepository implements IPromptRepository {
   async getPrompts(filter: PromptQueryFilter): Promise<any[]> {
+    // Auto-seed initial prompts if database is empty
+    const count = await PromptModel.countDocuments();
+    if (count === 0) {
+      try {
+        const seedDocs = INITIAL_SEED_PROMPTS.map((item, idx) => ({
+          title: item.title,
+          prompt: item.prompt,
+          description: item.description || '',
+          category: item.category,
+          tags: item.tags || [],
+          favorite: item.favorite || false,
+          pinned: item.pinned || false,
+          displayOrder: idx + 1,
+        }));
+        await PromptModel.insertMany(seedDocs);
+      } catch (err) {
+        console.warn('Auto-seeding initial prompts failed:', err);
+      }
+    }
+
     const filterObj: any = {};
 
     if (filter.search) {
@@ -44,8 +73,7 @@ export class MongoPromptRepository implements IPromptRepository {
   }
 
   async getPromptById(id: string): Promise<any | null> {
-    if (!id.match(/^[0-9a-fA-F]{24}$/)) return null;
-    return await PromptModel.findById(id);
+    return await PromptModel.findOne(buildIdFilter(id));
   }
 
   async createPrompt(data: {
@@ -67,23 +95,25 @@ export class MongoPromptRepository implements IPromptRepository {
   }
 
   async updatePrompt(id: string, data: any): Promise<any | null> {
-    if (!id.match(/^[0-9a-fA-F]{24}$/)) return null;
-    return await PromptModel.findByIdAndUpdate(
-      id,
+    return await PromptModel.findOneAndUpdate(
+      buildIdFilter(id),
       { ...data, updatedAt: new Date() },
       { new: true, runValidators: true }
     );
   }
 
   async deletePrompt(id: string): Promise<boolean> {
-    if (!id.match(/^[0-9a-fA-F]{24}$/)) return false;
-    const deleted = await PromptModel.findByIdAndDelete(id);
-    return !!deleted;
+    try {
+      const deleted = await PromptModel.findOneAndDelete(buildIdFilter(id));
+      return !!deleted;
+    } catch (err) {
+      console.error('Failed to delete prompt from MongoDB:', err);
+      return false;
+    }
   }
 
   async duplicatePrompt(id: string): Promise<any | null> {
-    if (!id.match(/^[0-9a-fA-F]{24}$/)) return null;
-    const original = await PromptModel.findById(id);
+    const original = await PromptModel.findOne(buildIdFilter(id));
     if (!original) return null;
 
     const count = await PromptModel.countDocuments();
@@ -100,8 +130,7 @@ export class MongoPromptRepository implements IPromptRepository {
   }
 
   async toggleFavorite(id: string): Promise<any | null> {
-    if (!id.match(/^[0-9a-fA-F]{24}$/)) return null;
-    const prompt = await PromptModel.findById(id);
+    const prompt = await PromptModel.findOne(buildIdFilter(id));
     if (!prompt) return null;
 
     prompt.favorite = !prompt.favorite;
@@ -109,8 +138,7 @@ export class MongoPromptRepository implements IPromptRepository {
   }
 
   async togglePin(id: string): Promise<any | null> {
-    if (!id.match(/^[0-9a-fA-F]{24}$/)) return null;
-    const prompt = await PromptModel.findById(id);
+    const prompt = await PromptModel.findOne(buildIdFilter(id));
     if (!prompt) return null;
 
     prompt.pinned = !prompt.pinned;
@@ -120,13 +148,13 @@ export class MongoPromptRepository implements IPromptRepository {
   async reorderPrompts(items: ReorderItem[]): Promise<any[]> {
     const bulkOps = items.map((item) => ({
       updateOne: {
-        filter: { _id: item.id },
+        filter: buildIdFilter(item.id),
         update: { $set: { displayOrder: item.displayOrder } },
       },
     }));
 
     if (bulkOps.length > 0) {
-      await PromptModel.bulkWrite(bulkOps);
+      await PromptModel.bulkWrite(bulkOps as any);
     }
 
     return await this.getPrompts({});
@@ -160,7 +188,9 @@ export class MongoPromptRepository implements IPromptRepository {
 
     const categoryBreakdown: Record<string, number> = {};
     categoriesAggregation.forEach((item) => {
-      categoryBreakdown[item._id] = item.count;
+      if (item._id) {
+        categoryBreakdown[item._id] = item.count;
+      }
     });
 
     const recentlyAdded = await PromptModel.find().sort({ createdAt: -1 }).limit(5);
@@ -175,3 +205,4 @@ export class MongoPromptRepository implements IPromptRepository {
     };
   }
 }
+

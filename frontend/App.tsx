@@ -20,8 +20,11 @@ const MainContent: React.FC = () => {
   const handleDeleteConfirm = async () => {
     if (!promptToDelete) return;
     setIsDeleting(true);
-    await deletePrompt(promptToDelete._id);
-    setIsDeleting(false);
+    try {
+      await deletePrompt(promptToDelete._id);
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const renderActivePage = () => {

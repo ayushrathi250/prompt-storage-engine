@@ -159,13 +159,16 @@ export const PromptProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     try {
       await promptService.deletePrompt(id);
       toast.success('Prompt deleted successfully!', { id: loadingToast });
-      setPrompts((prev) => prev.filter((p) => p._id !== id));
-      if (selectedPromptForView?._id === id) setSelectedPromptForView(null);
+      setPrompts((prev) => prev.filter((p) => String(p._id) !== String(id)));
+      if (selectedPromptForView && String(selectedPromptForView._id) === String(id)) {
+        setSelectedPromptForView(null);
+      }
       fetchStats();
       setPromptToDelete(null);
       return true;
     } catch (err) {
       toast.error((err as Error).message || 'Failed to delete prompt', { id: loadingToast });
+      setPromptToDelete(null);
       return false;
     }
   };

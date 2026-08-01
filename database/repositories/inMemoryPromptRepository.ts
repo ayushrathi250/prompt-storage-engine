@@ -102,7 +102,9 @@ export class InMemoryPromptRepository implements IPromptRepository {
 
   async deletePrompt(id: string): Promise<boolean> {
     const originalLength = InMemoryPromptRepository.prompts.length;
-    InMemoryPromptRepository.prompts = InMemoryPromptRepository.prompts.filter((p) => p._id !== id);
+    InMemoryPromptRepository.prompts = InMemoryPromptRepository.prompts.filter(
+      (p) => String(p._id) !== String(id)
+    );
     return InMemoryPromptRepository.prompts.length < originalLength;
   }
 
