@@ -1,5 +1,6 @@
 import express from 'express';
 import path from 'path';
+import fs from 'fs';
 import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
@@ -17,7 +18,7 @@ async function startServer() {
   const app = express();
   const PORT = process.env.PORT || 3000;
 
-  // Enable trust proxy for reverse proxy environments (e.g., Cloud Run / Nginx / Fly.io)
+  // Enable trust proxy for reverse proxy environments (e.g., Cloud Run / Nginx / Fly.io / Render)
   if (process.env.TRUST_PROXY) {
     app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : process.env.TRUST_PROXY);
   }
@@ -71,15 +72,20 @@ async function startServer() {
     });
   });
 
-  // Centralized Error Handling Middleware
-  app.use(errorHandler);
-
-  // Serve static files in production if the frontend is built locally
+  // Serve static files in production if the frontend is built
   const distPath = path.join(process.cwd(), 'dist');
   app.use(express.static(distPath));
   app.get('*', (req, res) => {
-    res.sendFile(path.join(distPath, 'index.html'));
+    const indexPath = path.join(distPath, 'index.html');
+    if (fs.existsSync(indexPath)) {
+      res.sendFile(indexPath);
+    } else {
+      res.status(404).send('Frontend build not found. Ensure "npm run build" is run in your build step.');
+    }
   });
+
+  // Centralized Error Handling Middleware (Must be last)
+  app.use(errorHandler);
 
   app.listen(Number(PORT), '0.0.0.0', () => {
     console.log(`🚀 AI Prompt Library API Server running at http://localhost:${PORT}`);
@@ -89,3 +95,4 @@ async function startServer() {
 startServer().catch((err) => {
   console.error('Failed to start server:', err);
 });
+
